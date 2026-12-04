@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kme
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kme
+  template:
+    metadata:
+      labels:
+        app: kme
+    spec:
+      containers:
+      - name: kme
+        image: buchillo/testbed-general-kme:testc
+        imagePullPolicy: Always
+        workingDir: /home/ubuntu
+        command: ["python3", "kme.py"]
+        ports:
+        - name: prev-hop
+          containerPort: 65431
+          protocol: TCP
+        - name: next-hop
+          containerPort: 65432
+          protocol: TCP
+        - name: http
+          containerPort: 65435
+          protocol: TCP
+        securityContext:
+          capabilities:
+            add:
+            - "NET_ADMIN"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kme-servicio
+spec:
+  type: NodePort
+  externalTrafficPolicy: Local
+  selector:
+    app: kme
+  ports:
+  - name: prev-hop-relay
+    port: 65431
+    targetPort: 65431
+    nodePort: 30001        # PORT_RELAY  — receives encrypted key from next KME
+  - name: next-hop-forward
+    port: 65432
+    targetPort: 65432
+    nodePort: 30003        # PORT_FORWARD — receives path instructions from prev KME
+  - name: http-etsi
+    port: 65435
+    targetPort: 65435
+    nodePort: 30005        # PORT_HTTP   — ETSI-014 REST interface for SAEs
