@@ -42,6 +42,8 @@ def initial_actor(
     my_node: str,
     kme_dic: dict[str, str],
     port_forward: int,
+    ete_key: bytes | None = None,
+    ete_key_id: str | None = None,
 ) -> tuple[bytes, str]:
     """
     Called at the SAE-facing KME that originates the key request.
@@ -53,8 +55,13 @@ def initial_actor(
     5. Send the encrypted e2e key toward the next hop.
     6. Return (ete_key, ete_key_id) to the HTTP handler.
     """
-    ete_key    = secrets.token_bytes(sz // 8)   # sz is in bits (ETSI 014)
-    ete_key_id = str(uuid.uuid4())
+    # A key and key_ID may be supplied: a key received from another domain is
+    # relayed under the key_ID its SAEs already know, and an outbound key keeps
+    # the key_ID the controller registered at the boundary.
+    if ete_key is None:
+        ete_key = secrets.token_bytes(sz // 8)   # sz is in bits (ETSI 014)
+    if ete_key_id is None:
+        ete_key_id = str(uuid.uuid4())
     print(f"[initial_actor] petition={ete_key_id} src={src} dst={dst} size={sz} "
           f"domain={my_domain} node={my_node}")
 
