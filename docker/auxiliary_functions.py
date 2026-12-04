@@ -101,10 +101,7 @@ def build_kme_dic(dic_ips: dict, my_node: str | None = None,
                   my_addrs: list[str] | None = None) -> Dict[str, str]:
     """
     Return {node: ip} with the address *this* viewer should use to reach each
-    KME. A kmeN element may list several IPs (multi-homed hosts such as node9:
-    10.4.19.139 internally, 192.168.2.74 on the EHU VLAN). For each peer we pick
-    the first address sharing a /24 with one of the viewer's own addresses,
-    falling back to the first listed address.
+    KME.
 
     Because the choice is per viewer, the same dict also resolves the source IP
     of incoming relays back to a node name (used by middle/end actors).
