@@ -2,6 +2,9 @@ import requests
 import ast
 import json
 
+# Seconds to wait for a QKD/PQC device before giving up
+DEVICE_TIMEOUT = 10
+
 # ---------------------------------------------------------------------------
 # Certificate paths for IDQ devices (mTLS)
 # ---------------------------------------------------------------------------
@@ -49,12 +52,13 @@ def get_key_idq(dic: dict, device: str, size: int, KSID: str | None) -> bytes:
     try:
         if KSID is None:
             url      = f"https://{ip}:443/api/v1/keys/{cons}/enc_keys?size={size}"
-            response = requests.get(url, cert=cert, verify=False)
+            response = requests.get(url, cert=cert, verify=False, timeout=DEVICE_TIMEOUT)
         else:
             url      = f"https://{ip}:443/api/v1/keys/{cons}/dec_keys"
             payload  = {"key_IDs": [{"key_ID": KSID}]}
             response = requests.post(
                 url,
+                timeout=DEVICE_TIMEOUT,
                 json=payload,
                 headers={"Content-Type": "application/json"},
                 cert=cert,
@@ -92,12 +96,12 @@ def get_key_qd2(dic: dict, device: str, neighbour: str, size: int, KSID: str | N
     try:
         if KSID is None:
             url      = f"http://{ip}:8000/api/v1/keys/{qnode}/enc_keys?size={size}"
-            response = requests.get(url)
+            response = requests.get(url, timeout=DEVICE_TIMEOUT)
         else:
             # This device serves dec_keys over GET with a key_ID query param
             # (POST returns 405 Method Not Allowed).
             url      = f"http://{ip}:8000/api/v1/keys/{qnode}/dec_keys?key_ID={KSID}"
-            response = requests.get(url)
+            response = requests.get(url, timeout=DEVICE_TIMEOUT)
 
         response.raise_for_status()
         outer_list = json.loads(response.content.decode("utf-8"))
@@ -160,10 +164,10 @@ def get_key_pqkd(dic: dict, device: str, neighbour: str, size: int, KSID: str | 
     try:
         if KSID is None:
             url      = f"http://{ip}:8082/api/v1/keys/{sae}/enc_keys?size={size}"
-            response = requests.get(url)
+            response = requests.get(url, timeout=DEVICE_TIMEOUT)
         else:
             url      = f"http://{ip}:8082/api/v1/keys/{sae}/dec_keys?key_ID={KSID}"
-            response = requests.get(url)
+            response = requests.get(url, timeout=DEVICE_TIMEOUT)
 
         response.raise_for_status()
         return response.content
@@ -200,10 +204,10 @@ def get_key_ehu(dic: dict, device: str, size: int, KSID: str | None) -> bytes:
                 "extension_mandatory":      str(master_SAE_ID),
                 "extension_optional":       "",
             }
-            response = requests.post(url, json=payload, headers=headers)
+            response = requests.post(url, json=payload, headers=headers, timeout=DEVICE_TIMEOUT)
         else:
             url      = f"http://{kms_ip}:5001/api/v1/keys/{slave_SAE_ID}/dec_keys?key_ID={KSID}"
-            response = requests.get(url, headers=headers)
+            response = requests.get(url, headers=headers, timeout=DEVICE_TIMEOUT)
 
         response.raise_for_status()
         return response.content
