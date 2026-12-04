@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
       - name: kme
-        image: buchillo/testbed-general-kme:testc
+        image:
         imagePullPolicy: Always
         workingDir: /home/ubuntu
         command: ["python3", "kme.py"]
