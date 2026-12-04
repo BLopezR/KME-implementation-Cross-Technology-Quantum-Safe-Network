@@ -201,7 +201,7 @@ If you use this code, please cite the article above. A BibTeX entry will be adde
 
 ## License
 
-This project is licensed under the [Apache License 2.0](LICENSE), the same license as Quditto.
+This project is licensed under the [Apache License 2.0](LICENSE).
 
 ## Acknowledgements
 
