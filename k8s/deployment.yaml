@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
       - name: kme
-        image:
+        image: <REPOSITORY>/kme:<TAG>
         imagePullPolicy: Always
         workingDir: /home/ubuntu
         command: ["python3", "kme.py"]
