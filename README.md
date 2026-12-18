@@ -6,7 +6,7 @@ This repository contains the Key Management Entity (KME) used in the testbed des
 
 The testbed combines three technology domains (physical QKD, PQC-based key delivery and emulated QKD) and runs one KME per site as a containerised microservice. Each KME serves the SAEs (Secure Application Entities) attached to it and relays end-to-end keys hop by hop to the KMEs of other sites, across domains based on different technologies.
 
-> **Research prototype.** This code was written for a laboratory demonstration. It does not authenticate SAEs or peer KMEs and is not intended for production use (see [Security considerations](#security-considerations)).
+> **Research prototype.** This code was written for a laboratory demonstration. It is not intended for production use (see [Security considerations](#security-considerations)).
 
 ## How it works
 
