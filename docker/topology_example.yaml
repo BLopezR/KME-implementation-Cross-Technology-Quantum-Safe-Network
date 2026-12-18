@@ -9,8 +9,6 @@
 # correspond to the real testbed.
 #
 # Structure
-#   ssh:                          only read by deploy_testbed.py (ignored by the KMEs)
-#     <node>: {host, port, user, password}   SSH access to the device of each KME
 #   <domain>:                     one top-level key per technology domain
 #     <node>:                     one entry per site (one KME per site)
 #       elements:                 what is deployed at the site
@@ -29,18 +27,6 @@
 #
 # Device names must be unique across the whole file. Nodes in different
 # domains that are neighbours form an inter-domain (bridge) link.
-
-# ── SSH access for deploy_testbed.py (one entry per KME) ──────
-ssh:
-  node1: {host: "192.0.2.11", port: 22, user: "<USER>", password: "<PASSWORD>"}
-  node2: {host: "192.0.2.12", port: 22, user: "<USER>", password: "<PASSWORD>"}
-  node3: {host: "192.0.2.13", port: 22, user: "<USER>", password: "<PASSWORD>"}
-  node4: {host: "192.0.2.14", port: 22, user: "<USER>", password: "<PASSWORD>"}
-  node5: {host: "192.0.2.15", port: 22, user: "<USER>", password: "<PASSWORD>"}
-  node6: {host: "192.0.2.16", port: 22, user: "<USER>", password: "<PASSWORD>"}
-  node7: {host: "192.0.2.17", port: 22, user: "<USER>", password: "<PASSWORD>"}
-  node8: {host: "192.0.2.18", port: 22, user: "<USER>", password: "<PASSWORD>"}
-  node9: {host: "192.0.2.19", port: 22, user: "<USER>", password: "<PASSWORD>"}
 
 # ── PQC domain (pQKD devices) ─────────────────────────────────
 pqc:
