@@ -18,8 +18,7 @@ import networkx as nx
 from get_key import (
     get_key_idq,
     get_key_pqkd,
-    get_key_qd2,
-    get_key_ehu,
+    get_key_qdt,
 )
 from constants import PORT_FORWARD, PORT_RELAY
 
@@ -101,10 +100,12 @@ def build_kme_dic(dic_ips: dict, my_node: str | None = None,
                   my_addrs: list[str] | None = None) -> Dict[str, str]:
     """
     Return {node: ip} with the address *this* viewer should use to reach each
-    KME.
+    KME. A kmeN element may list several IPs (multi-homed hosts). For each
+    peer we pick the first address sharing a /24 with one of the viewer's own
+    addresses, falling back to the first listed address.
 
-    Because the choice is per viewer, the same dict also resolves the source IP
-    of incoming relays back to a node name (used by middle/end actors).
+    Because the choice is per viewer, the same dict can also resolve the source
+    IP of an incoming relay back to a node name.
     """
     all_addrs: Dict[str, list] = {}
     for color_group in dic_ips.values():
@@ -198,28 +199,26 @@ def fetch_qkd_key(
     Dispatch to the correct get_key_* function based on device prefix.
 
     Returns (key_bytes, key_ID).
-    key_ID is None for dec_keys calls on devices that do not echo it back (qd2).
-    Raises ValueError for unknown device types, and RuntimeError if a device
-    returns an error payload instead of a key.
+    key_ID is None for dec_keys calls on devices that do not echo it back
+    (Quditto). Raises ValueError for unknown device types, and RuntimeError if
+    a device returns an error payload instead of a key.
+
+    To support a new type of key source, write an adapter in get_key.py and
+    add a branch here for the prefix of its element names in topology.yaml.
     """
     if device.startswith("pqkd"):
         raw = get_key_pqkd(dic=dic_ips, device=device, neighbour=neighbour, size=size, KSID=ksid)
         return _parse_etsi_key(raw, device, ksid)
 
-    elif device.startswith("qd2"):
-        # get_key_qd2 raises on failure, so a non-bytes / error result can no
-        # longer slip through as key material.
-        key_bytes, key_id = get_key_qd2(
+    elif device.startswith("qdt"):
+        # get_key_qdt raises on failure, so an error can never be used as a key
+        key_bytes, key_id = get_key_qdt(
             dic=dic_ips, device=device, neighbour=neighbour, size=size, KSID=ksid
         )
         return key_bytes, key_id
 
     elif device.startswith("idq"):
         raw = get_key_idq(dic=dic_ips, device=device, size=size, KSID=ksid)
-        return _parse_etsi_key(raw, device, ksid)
-
-    elif device.startswith("qehu"):
-        raw = get_key_ehu(dic=dic_ips, device=device, size=size, KSID=ksid)
         return _parse_etsi_key(raw, device, ksid)
 
     else:
@@ -276,48 +275,6 @@ def compute_next_segment(
 
     return chosen_path, my_device
 
-def compute_group_paths(
-    src: str,
-    dsts: list[str],
-    G: nx.MultiGraph,
-    my_domain: str,
-    dic_ips: dict,
-    kme_dic: Dict[str, str],
-) -> Tuple[OrderedDict, list[OrderedDict]]:
-
-    full_paths = [nx.shortest_path(G, source=src, target=d) for d in dsts]
-
-    # Find fork index on the RAW full paths — no domain cropping here
-    min_len = min(len(p) for p in full_paths)
-    fork_idx = 1
-    while fork_idx < min_len:
-        if len({p[fork_idx] for p in full_paths}) > 1:
-            break
-        fork_idx += 1
-
-    # Trunk: shared nodes from index 1 up to (not including) fork_idx
-    # No domain cropping — the trunk goes to the actual geometric fork point
-    trunk_nodes = full_paths[0][1:fork_idx]
-    trunk: OrderedDict = OrderedDict(
-        (node, kme_dic[node]) for node in trunk_nodes if node in kme_dic
-    )
-
-    # Branches: from fork_idx onward, NOW crop each to domain boundary + 1 hop
-    branches: list[OrderedDict] = []
-    for path in full_paths:
-        branch_nodes = path[fork_idx:]
-        cropped = []
-        for node in branch_nodes:
-            cropped.append(node)
-            if G.nodes[node]["color"] != my_domain:
-                break
-        branch: OrderedDict = OrderedDict(
-            (node, kme_dic[node]) for node in cropped if node in kme_dic
-        )
-        branches.append(branch)
-
-    return trunk, branches
-
 
 # ---------------------------------------------------------------------------
 # Inter-KME messaging
@@ -354,80 +311,6 @@ def send_path_instructions(
     _tcp_send(next_hop[1], PORT_FORWARD, [petition_id, None, size, dst])
 
     return my_next_hop   # (node, ip)
-
-def send_group_path_instructions(
-    petition_id: str,
-    trunk: OrderedDict,
-    branches: list[OrderedDict],
-    dsts: list[str],
-    size: int,
-) -> Tuple[tuple, list[tuple]]:
-    """
-    Send path instructions for a group key relay.
-    Trunk nodes receive next_hop and dst=[dst_A, dst_B, ...] (list signals group).
-    The fork node (last trunk node, or src itself if trunk is empty) receives
-    next_hop=None and dst=list, signalling it must fan out.
-    Branch nodes receive standard single-dst instructions (existing format).
-    Returns:
-        my_trunk_next_hop  – (node, ip) the immediate next hop on the trunk,
-                             or None if trunk is empty (src is the fork node)
-        my_branch_next_hops – list of (node, ip), one per branch, that the
-                              calling KME handles directly when trunk is empty
-    """
-    trunk_items  = list(trunk.items())
-    branch_items = [list(b.items()) for b in branches]
-
-    if trunk_items:
-        # Notify trunk intermediaries: each gets (next_trunk_hop, dst=list)
-        my_trunk_next_hop = trunk_items[0]
-        for i, hop in enumerate(trunk_items[1:], start=1):
-            _tcp_send_await_ack(
-                trunk_items[i-1][1], PORT_FORWARD,
-                [petition_id, list(trunk_items[i]), size, dsts]
-            )
-        # Fork node = last trunk node; it receives next_hop=None and dst=list
-        # so it knows to fan out into branches
-        _tcp_send_await_ack(
-            trunk_items[-1][1], PORT_FORWARD,
-            [petition_id, None, size, dsts]
-        )
-        # Send branch instructions using the real final destination per branch
-        my_branch_next_hops = []
-        for b_items, dst_for_branch in zip(branch_items, dsts):
-            if b_items:
-                for i in range(len(b_items) - 1):
-                    _tcp_send_await_ack(
-                        b_items[i][1], PORT_FORWARD,
-                        [petition_id, list(b_items[i+1]), size, dst_for_branch]
-                    )
-                _tcp_send_await_ack(
-                    b_items[-1][1], PORT_FORWARD,
-                    [petition_id, None, size, dst_for_branch]
-                )
-                my_branch_next_hops.append(tuple(b_items[0]))
-            else:
-                my_branch_next_hops.append(None)
-        return tuple(my_trunk_next_hop), my_branch_next_hops
-
-    else:
-        # Trunk is empty — src is the fork node; send branch instructions directly
-        my_branch_next_hops = []
-        for b_items, dst_for_branch in zip(branch_items, dsts):
-            if b_items:
-                for i in range(len(b_items) - 1):
-                    _tcp_send_await_ack(
-                        b_items[i][1], PORT_FORWARD,
-                        [petition_id, list(b_items[i+1]), size, dst_for_branch]
-                    )
-                _tcp_send_await_ack(
-                    b_items[-1][1], PORT_FORWARD,
-                    [petition_id, None, size, dst_for_branch]
-                )
-                my_branch_next_hops.append(tuple(b_items[0]))
-            else:
-                my_branch_next_hops.append(None)
-        return None, my_branch_next_hops
-
 
 def plan_group_fanout(
     petition_id: str,
@@ -479,16 +362,22 @@ def send_encrypted_key(
     petition_id: str,
     key_id: str,
     ete_key_encrypted: str,
+    sender: str | None = None,
 ) -> None:
-    """Send (petition_id, key_ID, encrypted_ete_key) to the previous-hop KME."""
-    print(f"[send_encrypted_key] petition={petition_id} -> {dst_ip} "
+    """Send (petition_id, key_ID, encrypted_ete_key, sender_node) to the next-hop KME.
+
+    *sender* is this KME's node name. The receiver uses it to choose the link
+    device instead of guessing the previous node from the TCP source address,
+    which NAT (Docker/kind, multi-homed hosts) can rewrite.
+    """
+    print(f"[send_encrypted_key] petition={petition_id} -> {dst_ip} sender={sender} "
           f"key_ID={key_id} enc_len={len(ete_key_encrypted) if ete_key_encrypted else 0}")
     if key_id is None:
         # Defensive: a None key_ID will make the receiver re-fetch a fresh
         # (non-matching) key on dec_keys. Surface it here instead of corrupting
         # the OTP silently.
         print(f"[send_encrypted_key] WARNING petition={petition_id}: key_ID is None!")
-    _tcp_send(dst_ip, PORT_RELAY, [petition_id, key_id, ete_key_encrypted])
+    _tcp_send(dst_ip, PORT_RELAY, [petition_id, key_id, ete_key_encrypted, sender])
 
 
 # ---------------------------------------------------------------------------

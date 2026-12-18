@@ -1,4 +1,4 @@
-# topology.example.yaml
+# topology_example.yaml
 # ─────────────────────
 # Example topology for the KME testbed. Copy it to topology.yaml in the
 # KME's working directory and replace every address and SAE ID with the
@@ -9,6 +9,8 @@
 # correspond to the real testbed.
 #
 # Structure
+#   ssh:                          only read by deploy_testbed.py (ignored by the KMEs)
+#     <node>: {host, port, user, password}   SSH access to the device of each KME
 #   <domain>:                     one top-level key per technology domain
 #     <node>:                     one entry per site (one KME per site)
 #       elements:                 what is deployed at the site
@@ -20,7 +22,7 @@
 #           pqkd*  [ip, SAE_ID]                pQKD device (HTTP, ETSI 014, port 8082)
 #           pqkd*  [ip, {neighbour: SAE_ID}]   multi-target pQKD device: one SAE ID
 #                                              per neighbouring node
-#           qd2*   [ip]                        Quditto node (HTTP, port 8000); the
+#           qdt*   [ip]                        Quditto node (HTTP, port 8000); the
 #                                              peer is addressed as q<neighbour>
 #       neighbours:               adjacent node -> device of THIS site that serves
 #                                 that hop. Every link must appear in both nodes.
@@ -28,16 +30,28 @@
 # Device names must be unique across the whole file. Nodes in different
 # domains that are neighbours form an inter-domain (bridge) link.
 
+# ── SSH access for deploy_testbed.py (one entry per KME) ──────
+ssh:
+  node1: {host: "192.0.2.11", port: 22, user: "<USER>", password: "<PASSWORD>"}
+  node2: {host: "192.0.2.12", port: 22, user: "<USER>", password: "<PASSWORD>"}
+  node3: {host: "192.0.2.13", port: 22, user: "<USER>", password: "<PASSWORD>"}
+  node4: {host: "192.0.2.14", port: 22, user: "<USER>", password: "<PASSWORD>"}
+  node5: {host: "192.0.2.15", port: 22, user: "<USER>", password: "<PASSWORD>"}
+  node6: {host: "192.0.2.16", port: 22, user: "<USER>", password: "<PASSWORD>"}
+  node7: {host: "192.0.2.17", port: 22, user: "<USER>", password: "<PASSWORD>"}
+  node8: {host: "192.0.2.18", port: 22, user: "<USER>", password: "<PASSWORD>"}
+  node9: {host: "192.0.2.19", port: 22, user: "<USER>", password: "<PASSWORD>"}
+
 # ── PQC domain (pQKD devices) ─────────────────────────────────
 pqc:
   node1:
     elements:
       kme1:        ["192.0.2.11"]
       pqkd1:       ["198.51.100.11", "SAE_PQKD1"]
-      qd2_node1:   ["198.51.100.111"]          # bridge endpoint towards node4
+      qdt_node1:   ["198.51.100.111"]          # bridge endpoint towards node4
     neighbours:
       node2: pqkd1
-      node4: qd2_node1
+      node4: qdt_node1
 
   node2:
     elements:
@@ -51,40 +65,40 @@ pqc:
     elements:
       kme3:        ["192.0.2.13"]
       pqkd3:       ["198.51.100.13", "SAE_PQKD3"]
-      qd2_node3:   ["198.51.100.113"]          # bridge endpoint towards node6
+      qdt_node3:   ["198.51.100.113"]          # bridge endpoint towards node6
     neighbours:
       node2: pqkd3
-      node6: qd2_node3
+      node6: qdt_node3
 
 # ── Emulated domain (Quditto nodes) ───────────────────────────
 emulated:
   node4:
     elements:
       kme4:        ["192.0.2.14"]
-      qd2_node4:   ["198.51.100.114"]
+      qdt_node4:   ["198.51.100.114"]
     neighbours:
-      node1: qd2_node4                         # bridge to the PQC domain
-      node5: qd2_node4
-      node6: qd2_node4
+      node1: qdt_node4                         # bridge to the PQC domain
+      node5: qdt_node4
+      node6: qdt_node4
 
   node5:
     elements:
       kme5:        ["192.0.2.15"]
-      qd2_node5:   ["198.51.100.115"]
+      qdt_node5:   ["198.51.100.115"]
     neighbours:
-      node4: qd2_node5
-      node6: qd2_node5
-      node7: qd2_node5                         # bridge to the QKD domain
+      node4: qdt_node5
+      node6: qdt_node5
+      node7: qdt_node5                         # bridge to the QKD domain
 
   node6:
     elements:
       kme6:        ["192.0.2.16"]
-      qd2_node6:   ["198.51.100.116"]
+      qdt_node6:   ["198.51.100.116"]
     neighbours:
-      node3: qd2_node6                         # bridge to the PQC domain
-      node4: qd2_node6
-      node5: qd2_node6
-      node8: qd2_node6                         # bridge to the QKD domain
+      node3: qdt_node6                         # bridge to the PQC domain
+      node4: qdt_node6
+      node5: qdt_node6
+      node8: qdt_node6                         # bridge to the QKD domain
 
 # ── QKD domain (IDQ devices) ──────────────────────────────────
 # The 7–8 hop is served by the IDQ devices, which perform the
@@ -94,18 +108,18 @@ qkd:
     elements:
       kme7:        ["192.0.2.17"]
       idq7:        ["198.51.100.17", "ConsumerA"]
-      qd2_node7:   ["198.51.100.117"]          # bridge endpoint towards node5
+      qdt_node7:   ["198.51.100.117"]          # bridge endpoint towards node5
     neighbours:
-      node5: qd2_node7
+      node5: qdt_node7
       node8: idq7
 
   node8:
     elements:
       kme8:        ["192.0.2.18"]
       idq8:        ["198.51.100.18", "ConsumerB"]
-      qd2_node8:   ["198.51.100.118"]          # bridge endpoint towards node6
+      qdt_node8:   ["198.51.100.118"]          # bridge endpoint towards node6
     neighbours:
-      node6: qd2_node8
+      node6: qdt_node8
       node7: idq8
 
   node9:
@@ -113,4 +127,4 @@ qkd:
       kme9:        ["192.0.2.19", "192.0.2.119"]   # multi-homed example
       idq9a:       ["198.51.100.19", "ConsumerB"]  # paired with idq7
       idq9b:       ["198.51.100.20", "ConsumerA"]  # paired with idq8
-    neighbours: {}                             # trusted node only; no KME-level hop
+    neighbours: {}                             

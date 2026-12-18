@@ -12,12 +12,11 @@ from __future__ import annotations
 import json
 import socket
 import threading
+import time
 from queue import Queue
 from typing import Any, Callable, Dict, Optional, Tuple
-import time as _time
-import networkx as nx
 
-from constants import PORT_FORWARD
+import networkx as nx
 
 
 # ---------------------------------------------------------------------------
@@ -71,7 +70,6 @@ def _recv_until_newline(conn: socket.socket, chunk_size: int = 4096) -> bytes:
 def run_next_hop_server(
     host: str,
     port: int,
-    port_forward: int,
     G: nx.Graph,
     my_node: str,
     my_domain: str,
@@ -100,7 +98,6 @@ def run_next_hop_server(
                     G, my_node, my_domain,
                     registry, middle_actor, end_actor, group_fork_actor,
                     kme_dic, keys_dic, keys_dic_lock,
-                    port_forward,
                 ),
                 daemon=True,
             )
@@ -121,59 +118,43 @@ def _handle_next_hop(
     kme_dic: dict[str, str],
     keys_dic: dict,
     keys_dic_lock: threading.Lock,
-    port_forward: int,
 ) -> None:
     with conn:
         print(f"[next-hop] connection from {addr}")
         raw  = _recv_until_newline(conn)
         data = json.loads(raw.decode("utf-8"))
 
-        # After unpacking:
         petition_id, next_hop, size, dst = data[0], data[1], data[2], data[3]
 
-        # dst is a list → this node is on the group trunk
+        # dst is a list → this node is on a group-key trunk
         is_group = isinstance(dst, list)
 
         q = registry.create(str(petition_id))
         conn.sendall(b"ACK\n")
 
-        if is_group:
-                    # next_hop=None means we ARE the fork node; otherwise we're a trunk middle
-                    if next_hop is None:
-                        t = threading.Thread(
-                            target=group_fork_actor,
-                            args=(
-                                dic_ips, G, petition_id, dst, size, my_domain, my_node, kme_dic, q,
-                                keys_dic, keys_dic_lock,   # ← add these
-                            ),
-                            daemon=True,
-                        )
-                        print("[next-hop] dispatching group_fork_actor")
-                    else:
-                        # Trunk middle node — behaves like regular middle_actor but dst stays a list
-                        t = threading.Thread(
-                            target=middle_actor,
-                            args=(
-                                dic_ips, G, petition_id, next_hop, size, dst, my_domain, my_node, kme_dic, q,
-                                keys_dic, keys_dic_lock,   # ← add these
-                            ),
-                            daemon=True,
-                        )
-                        print("[next-hop] dispatching middle_actor (group trunk)")
-        elif dst != my_node:
+        if is_group and next_hop is None:
+            # This node is a fork of the group-key tree
+            t = threading.Thread(
+                target=group_fork_actor,
+                args=(dic_ips, G, petition_id, dst, size, my_domain, my_node, kme_dic, q,
+                      keys_dic, keys_dic_lock),
+                daemon=True,
+            )
+            print("[next-hop] dispatching group_fork_actor")
+        elif is_group or dst != my_node:
+            # Intermediate node (single key, or a trunk node of a group key)
             t = threading.Thread(
                 target=middle_actor,
-                args=(
-                    dic_ips, G, petition_id, next_hop, size, dst, my_domain, my_node, kme_dic, q,
-                    keys_dic, keys_dic_lock,   # ← add these
-                ),
+                args=(dic_ips, G, petition_id, next_hop, size, dst, my_domain, my_node, kme_dic, q,
+                      keys_dic, keys_dic_lock),
                 daemon=True,
             )
             print("[next-hop] dispatching middle_actor")
         else:
             t = threading.Thread(
                 target=end_actor,
-                args=(dic_ips, my_domain, my_node, petition_id, size, kme_dic, keys_dic, keys_dic_lock, q),
+                args=(dic_ips, my_domain, my_node, petition_id, size, kme_dic,
+                      keys_dic, keys_dic_lock, q),
                 daemon=True,
             )
             print("[next-hop] dispatching end_actor")
@@ -220,20 +201,23 @@ def _handle_prev_hop(
         data = json.loads(raw.decode("utf-8"))
 
         petition_id, prev_ksid, ete_key_encrypted = data[0], data[1], data[2]
+        sender = data[3] if len(data) > 3 else None
         print(
-            f"[prev-hop] petition={petition_id} key_ID={prev_ksid}"
+            f"[prev-hop] petition={petition_id} key_ID={prev_ksid} "
+            f"sender={sender} from_ip={prev_ip}"
         )
 
-        deadline = _time.time() + 5.0   # wait up to 5 seconds
+        # The path instructions may arrive slightly after the key: wait up to 5 s
+        deadline = time.time() + 5.0
         q = None
-        while _time.time() < deadline:
+        while time.time() < deadline:
             q = registry.get(str(petition_id))
             if q:
                 break
-            _time.sleep(0.05)
+            time.sleep(0.05)
 
         if q:
-            q.put((prev_ksid, ete_key_encrypted, prev_ip))
+            q.put((prev_ksid, ete_key_encrypted, prev_ip, sender))
             print(f"[prev-hop] enqueued for petition {petition_id}")
         else:
             print(f"[prev-hop] WARNING: no queue for petition_id={petition_id} after timeout")
