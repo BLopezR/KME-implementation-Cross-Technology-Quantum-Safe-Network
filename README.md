@@ -1,21 +1,25 @@
-KME implementation for a cross-technology quantum-safe network
+# KME implementation for a cross-technology quantum-safe network
 
 This repository contains the Key Management Entity (KME) used in the testbed described in:
 
-B. Lopez, A. Diaz-Bricio, I. Vidal and F. Valera, "A Cross-Technology Cloud-Native Framework to enable Experimental Hybrid Quantum-Safe Networks," IEEE Access, under review.
+> B. Lopez, A. Diaz-Bricio, I. Vidal and F. Valera, "A Cross-Technology Cloud-Native Framework to enable Experimental Hybrid Quantum-Safe Networks," *IEEE Access*, under review.
 
 The testbed combines three technology domains (physical QKD, PQC-based key delivery and emulated QKD) and runs one KME per site as a containerised microservice. Each KME serves the SAEs (Secure Application Entities) attached to it and relays end-to-end keys hop by hop to the KMEs of other sites, across domains based on different technologies.
 
-Research prototype. This code was written for a laboratory demonstration. It does not authenticate SAEs or peer KMEs and is not intended for production use (see Security considerations).
+> **Research prototype.** This code was written for a laboratory demonstration. It does not authenticate SAEs or peer KMEs and is not intended for production use (see [Security considerations](#security-considerations)).
 
-How it works
-One KME per site. Every KME reads the same topology.yaml, which lists the domains, the sites, the devices at each site and which device serves each link.
-Key generation. When an SAE requests a key, its KME generates the end-to-end key and its key ID with the operating system's cryptographically secure random number generator.
-Hop-by-hop relay. On every hop, the sending KME obtains a link key from the device that serves that hop (QKD device, pQKD device or Quditto node), uses it as a one-time pad over the end-to-end key and sends the ciphertext together with the link-key ID. The receiving KME retrieves the matching link key from its own device, decrypts the end-to-end key and repeats the process towards its next hop. Intermediate KMEs are trusted: they handle the end-to-end key in plaintext.
-Routing. Routes are the shortest path in number of hops over the KME topology. Each KME computes the route within its own domain up to the first KME of the next domain, which computes the next segment. Capacity, trust policy and key availability are not checked in advance.
-Group keys. A key requested for several destinations is relayed as a tree: destinations whose routes share their first hop receive one copy, which is duplicated where the routes diverge.
-Retrieval. The destination KME stores the key in memory, and the slave SAE retrieves it with the key ID that the master SAE sends to it.
-Repository layout
+## How it works
+
+- **One KME per site.** Every KME reads the same `topology.yaml`, which lists the domains, the sites, the devices at each site and which device serves each link.
+- **Key generation.** When an SAE requests a key, its KME generates the end-to-end key and its key ID with the operating system's cryptographically secure random number generator.
+- **Hop-by-hop relay.** On every hop, the sending KME obtains a link key from the device that serves that hop (QKD device, pQKD device or Quditto node), uses it as a one-time pad over the end-to-end key and sends the ciphertext together with the link-key ID. The receiving KME retrieves the matching link key from its own device, decrypts the end-to-end key and repeats the process towards its next hop. Intermediate KMEs are trusted: they handle the end-to-end key in plaintext.
+- **Routing.** Routes are the shortest path in number of hops over the KME topology. Each KME computes the route within its own domain up to the first KME of the next domain, which computes the next segment. Capacity, trust policy and key availability are not checked in advance.
+- **Group keys.** A key requested for several destinations is relayed as a tree: destinations whose routes share their first hop receive one copy, which is duplicated where the routes diverge.
+- **Retrieval.** The destination KME stores the key in memory, and the slave SAE retrieves it with the key ID that the master SAE sends to it.
+
+## Repository layout
+
+```
 docker/
   kme.py                  entry point: HTTP server for SAEs and the two inter-KME servers
   roles.py                relay roles: initial, middle, end and group-fork KMEs
@@ -23,30 +27,36 @@ docker/
   sockets_script.py       TCP servers for inter-KME messages
   get_key.py              adapters: one client per device type
   constants.py            ports
-  Dockerfile              KME container image
-  certs/                  client certificates for mutual TLS (not included, see below)
   topology_example.yaml   example topology (documentation addresses only)
 k8s/
   cluster.yaml            kind cluster definition (one cluster per site)
   deployment.yaml         KME Deployment and NodePort Service
-Requirements
-Python 3.10 or later
-Python packages: networkx, PyYAML, requests
-bash
+```
+
+## Requirements
+
+- Python 3.10 or later
+- Python packages: `networkx`, `PyYAML`, `requests`
+
+```bash
 pip install networkx PyYAML requests
-For IDQ devices only: the mutual-TLS client certificates and keys ETSIA.pem, ETSIA-key.pem, ETSIB.pem and ETSIB-key.pem in docker/certs/. They are specific to each installation and are not included in this repository; .gitignore keeps them out of it.
-Configuration
-Topology
+```
+
+- For IDQ devices only: the mutual-TLS client certificates and keys `ETSIA.pem`, `ETSIA-key.pem`, `ETSIB.pem` and `ETSIB-key.pem` in a `certs/` folder inside the KME's working directory (e.g. `docker/certs/`). They are specific to each installation and are **not included** in this repository.
+
+## Configuration
+
+### Topology
 
 Copy the example and adapt it to your deployment:
 
-bash
+```bash
 cp docker/topology_example.yaml docker/topology.yaml
+```
 
 The comments at the top of the example describe the format. In short:
 
-yaml
-
+```yaml
 <domain>:                      # one key per technology domain
   <node>:                      # one entry per site
     elements:
@@ -54,37 +64,36 @@ yaml
       <device>: [...]          # devices, identified by name prefix: idq*, pqkd*, qdt*
     neighbours:
       <neighbour node>: <device of this site that serves the link>
+```
 
-Device names must be unique across the file, and every link must appear in both nodes. Neighbouring nodes in different domains form an inter-domain (bridge) link. The KME addresses each Quditto node as q followed by the node name (for example, qnode4 for node4), so the Quditto nodes must be named accordingly.
+Device names must be unique across the file, and every link must appear in both nodes. Neighbouring nodes in different domains form an inter-domain (bridge) link. The KME addresses each Quditto node as `q` followed by the node name (for example, `qnode4` for `node4`), so the Quditto nodes must be named accordingly.
 
-Environment variables
-Variable	Purpose
-KME_NODE_NAME	Node name of this KME in topology.yaml (e.g. node1). If unset, the KME looks for its own IP address among the kmeN entries.
-Ports
-Purpose	Listens on (container)	Peers dial (NodePort)
-Path instructions from peer KMEs	65432	30003
-Encrypted key relay from peer KMEs	65431	30001
-HTTP interface for SAEs	65435	30005
+### Environment variables
 
-KMEs listen on the container ports but contact their peers on the NodePorts defined in constants.py. This matches the Kubernetes deployment below. To run the KMEs directly on hosts without Kubernetes, either forward the NodePorts to the listen ports or set PORT_FORWARD and PORT_RELAY in constants.py to the listen ports.
+| Variable | Purpose |
+|---|---|
+| `KME_NODE_NAME` | Node name of this KME in `topology.yaml` (e.g. `node1`). If unset, the KME looks for its own IP address among the `kmeN` entries. |
 
-Running
-Building the image
+### Ports
 
-No container image is published. Build one from docker/ and push it to a registry that all sites can reach:
+| Purpose | Listens on (container) | Peers dial (NodePort) |
+|---|---|---|
+| Path instructions from peer KMEs | 65432 | 30003 |
+| Encrypted key relay from peer KMEs | 65431 | 30001 |
+| HTTP interface for SAEs | 65435 | 30005 |
 
-bash
-docker build -t <REPOSITORY>/kme:<TAG> docker/
-docker push <REPOSITORY>/kme:<TAG>
+KMEs listen on the container ports but contact their peers on the NodePorts defined in `constants.py`. This matches the Kubernetes deployment below. To run the KMEs directly on hosts without Kubernetes, either forward the NodePorts to the listen ports or set `PORT_FORWARD` and `PORT_RELAY` in `constants.py` to the listen ports.
 
-Place the certificates in docker/certs/ before building if you use IDQ devices. Do not publish an image built with them.
+## Running
 
+### Container image
+To run the KMEs on Kubernetes, build an image that contains the files of `docker/` and the Python packages listed above, runs `python3 kme.py`, and uses `/home/ubuntu` as its working directory (the path where the manifests below mount `topology.yaml`). If you use IDQ devices, add the certificates in a `certs/` folder of that directory, and do not publish an image built with them. Push the image to a registry that all sites can reach.
 
-On Kubernetes
+### On Kubernetes (one kind cluster per site)
 
-On each site, with the image set in the image: field of k8s/deployment.yaml:
+The testbed runs one single-node [kind](https://kind.sigs.k8s.io/) cluster per site, with the KME as one pod. On each site, with your image set in the `image:` field of `k8s/deployment.yaml`:
 
-bash
+```bash
 kind create cluster --name kme --config k8s/cluster.yaml
 kubectl apply -f k8s/deployment.yaml
 
@@ -102,30 +111,37 @@ kubectl patch deployment kme --type=merge -p '{
     }]
   }}}
 }'
-Directly with Python
-bash
+```
+
+Use each site's own node name in `KME_NODE_NAME`. Every KME keeps its own copy of the topology, so update it on all sites after changing it.
+
+### Directly with Python
+
+```bash
 cd docker
 cp topology_example.yaml topology.yaml      # then edit it
 KME_NODE_NAME=node1 python3 kme.py
+```
 
-Repeat on every site, with the same topology.yaml and each site's own node name (see the note on ports above). The KME reads topology.yaml and, for IDQ devices, certs/ from its working directory.
+Repeat on every site, with the same `topology.yaml` and each site's own node name (see the note on ports above). The KME reads `topology.yaml` and, for IDQ devices, `certs/` from its working directory.
 
-SAE interface (ETSI GS QKD 014)
+## SAE interface (ETSI GS QKD 014)
 
 The SAE ID of each SAE is the node name of the KME it is attached to. The master SAE is the SAE of the KME that receives the request; SAEs are not authenticated.
 
-Request	Purpose
-GET /api/v1/keys/{slave_SAE_ID}/status	Status (nominal values: keys are generated on demand)
-GET /api/v1/keys/{slave_SAE_ID}/enc_keys?number=N&size=BITS	Get key
-POST /api/v1/keys/{slave_SAE_ID}/enc_keys	Get key; body {"number", "size", "additional_slave_SAE_IDs"} for multi-SAE keys
-GET /api/v1/keys/{master_SAE_ID}/dec_keys?key_ID=UUID	Get key with key ID
-POST /api/v1/keys/{master_SAE_ID}/dec_keys	Get key with key IDs; body {"key_IDs": [{"key_ID": ...}]}
+| Request | Purpose |
+|---|---|
+| `GET /api/v1/keys/{slave_SAE_ID}/status` | Status (nominal values: keys are generated on demand) |
+| `GET /api/v1/keys/{slave_SAE_ID}/enc_keys?number=N&size=BITS` | Get key |
+| `POST /api/v1/keys/{slave_SAE_ID}/enc_keys` | Get key; body `{"number", "size", "additional_slave_SAE_IDs"}` for multi-SAE keys |
+| `GET /api/v1/keys/{master_SAE_ID}/dec_keys?key_ID=UUID` | Get key with key ID |
+| `POST /api/v1/keys/{master_SAE_ID}/dec_keys` | Get key with key IDs; body `{"key_IDs": [{"key_ID": ...}]}` |
 
-Keys are returned as {"keys": [{"key_ID": ..., "key": <base64>}]}, and errors as {"message": ...}: 400 for an invalid request, an unknown SAE ID or an unknown key ID, 404 for an unknown path, and 503 if the relay fails. The size is in bits, a multiple of 8 between 8 and 8192 (default 256); at most 128 keys per request and 16 additional slave SAEs. extension_mandatory is not supported.
+Keys are returned as `{"keys": [{"key_ID": ..., "key": <base64>}]}`, and errors as `{"message": ...}`: 400 for an invalid request, an unknown SAE ID or an unknown key ID, 404 for an unknown path, and 503 if the relay fails. The size is in bits, a multiple of 8 between 8 and 8192 (default 256); at most 128 keys per request and 16 additional slave SAEs. `extension_mandatory` is not supported.
 
-Example: a group key from the SAE of node7 for the SAEs of node2 and node4.
+Example: a group key from the SAE of `node7` for the SAEs of `node2` and `node4`.
 
-bash
+```bash
 # Master SAE, attached to the KME of node7
 curl -X POST http://<KME7>:30005/api/v1/keys/node2/enc_keys \
      -H 'Content-Type: application/json' \
@@ -133,42 +149,45 @@ curl -X POST http://<KME7>:30005/api/v1/keys/node2/enc_keys \
 
 # Slave SAE, attached to the KME of node2, once it has received the key ID
 curl "http://<KME2>:30005/api/v1/keys/node7/dec_keys?key_ID=<key_ID>"
-Inter-KME protocol
+```
+
+## Inter-KME protocol
 
 KMEs exchange newline-terminated JSON messages over TCP:
 
-Path instruction (port 65432): [key_ID, next_hop, size, destination]. next_hop is [node, ip], or null for the last KME of a segment; a list of destinations marks a group-key fork.
-Relay message (port 65431): [key_ID, link_key_ID, ciphertext, sender], where the ciphertext is the end-to-end key XORed with the link key, in hexadecimal, and sender is the node name of the sending KME.
+- **Path instruction** (port 65432): `[key_ID, next_hop, size, destination]`. `next_hop` is `[node, ip]`, or `null` for the last KME of a segment; a list of destinations marks a group-key fork.
+- **Relay message** (port 65431): `[key_ID, link_key_ID, ciphertext, sender]`, where the ciphertext is the end-to-end key XORed with the link key, in hexadecimal, and `sender` is the node name of the sending KME.
 
-A KME identifies the previous KME by the sender field, which must be one of its neighbours, so NAT between KMEs does not affect relaying; the source address is used only if the field is missing. Timeouts: 5 s to connect to a peer KME, 10 s for a physical device, 30 s for a Quditto node, 5 s to wait for the path instruction that matches a relay message. A failure stops the relay at that hop.
+Timeouts: 5 s to connect to a peer KME, 10 s for a physical device, 30 s for a Quditto node, 5 s to wait for the path instruction that matches a relay message. A failure stops the relay at that hop.
 
-Supported devices
-Prefix	Device	Access
-idq	ID Quantique Cerberis XGR (QKD)	ETSI GS QKD 014 over HTTPS with mutual TLS
-pqkd	Quantum Blockchains pQKD (PQC-based)	ETSI GS QKD 014 over HTTP, port 8082; multi-target devices use one SAE ID per neighbour
-qdt	[Quditto](https://github.com/Networks-it-uc3m/Quditto) emulated QKD node	ETSI GS QKD 014-based API over HTTP, port 8000, with a non-standard response format
+## Supported devices
 
-To add another type of device, write an adapter in get_key.py that returns a new key and its ID when KSID is None, and the key that matches KSID otherwise, then add a branch for its name prefix in fetch_qkd_key (auxiliary_functions.py). The adapter must return a base64-encoded key at least as long as the requested end-to-end key.
+| Prefix | Device | Access |
+|---|---|---|
+| `idq` | ID Quantique Cerberis XGR (QKD) | ETSI GS QKD 014 over HTTPS with mutual TLS |
+| `pqkd` | Quantum Blockchains pQKD (PQC-based) | ETSI GS QKD 014 over HTTP, port 8082; multi-target devices use one SAE ID per neighbour |
+| `qdt` | [Quditto](https://github.com/Networks-it-uc3m/Quditto) emulated QKD node | ETSI GS QKD 014-based API over HTTP, port 8000 |
 
-Security considerations
+To add another type of device, write an adapter in `get_key.py` that returns a new key and its ID when `KSID` is `None`, and the key that matches `KSID` otherwise, then add a branch for its name prefix in `fetch_qkd_key` (`auxiliary_functions.py`). The adapter must return a base64-encoded key at least as long as the requested end-to-end key.
+
+## Security considerations
 
 This implementation follows a trusted-relay model and assumes that all KMEs, devices and SAEs are inside a single secure site:
 
-SAEs are not authenticated, and any client that reaches a KME and knows a key ID can retrieve the key.
-KMEs are not authenticated to each other, and inter-KME messages are neither encrypted nor integrity-protected (the end-to-end key itself is protected by the one-time pad).
-Every KME on a route handles the end-to-end key in plaintext.
-SAE–KME traffic and KME–device traffic are plain HTTP, except for the IDQ devices (mutual TLS, without verification of the server certificate).
-Keys are kept in memory until the KME restarts and are not erased after retrieval.
-Delivery of a group key is not atomic, and there is no retry or invalidation mechanism.
-Client certificates placed in docker/certs/ are copied into the image, so images built with them must not be published.
-Citation
+- KMEs are not authenticated to each other, and inter-KME messages are neither encrypted nor integrity-protected (the end-to-end key itself is protected by the one-time pad).
+- Every KME on a route handles the end-to-end key in plaintext.
+- Keys are kept in memory until the KME restarts and are not erased after retrieval.
+- Delivery of a group key is not atomic, and there is no retry or invalidation mechanism.
+- Container images built with the client certificates must not be published.
+
+## Citation
 
 If you use this code, please cite the article above. A BibTeX entry will be added once it is published.
 
-License
+## License
 
-This project is licensed under the Apache License 2.0.
+This project is licensed under the [Apache License 2.0](LICENSE).
 
-Acknowledgements
+## Acknowledgements
 
 This work has been partially funded by the project 6GINSPIRE PID2022-137329OB-C42 (MCIN/AEI/10.13039/501100011033), by the project MADQuantum-CM (European Union NextGeneration-EU, Madrid Government and PRTR), and by the EU Horizon Europe project Quantum Security Networks Partnership (QSNP), grant 101114043.
